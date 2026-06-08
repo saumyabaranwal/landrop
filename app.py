@@ -7,15 +7,18 @@ stream media in the browser, or download files.
 
 from __future__ import annotations
 
+import asyncio
 import mimetypes
 import os
 import socket
 from pathlib import Path
-from typing import Iterator
+from typing import AsyncIterator, Iterator
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from watchdog.events import FileSystemEventHandler
+from watchdog.observers import Observer
 
 # ---------------------------------------------------------------------------
 # Configuration
@@ -39,6 +42,21 @@ app = FastAPI(
     description="Local network file sharing and media streaming",
     version="0.1.0",
 )
+
+# Set by watchdog when shared_folder contents change; SSE clients wait on this.
+folder_changed = asyncio.Event()
+
+_observer = Observer()
+
+
+class SharedFolderHandler(FileSystemEventHandler):
+    """Notify connected browsers when files are added, removed, or renamed."""
+
+    def on_any_event(self, event) -> None:
+        # Ignore events inside subdirectories (non-recursive watch, belt-and-suspenders).
+        if event.src_path and Path(event.src_path).parent.resolve() != SHARED_FOLDER.resolve():
+            return
+        folder_changed.set()
 
 
 # ---------------------------------------------------------------------------
@@ -218,6 +236,51 @@ async def serve_file(file_path: str, request: Request):
 async def health() -> dict:
     """Simple health check for scripts and monitoring."""
     return {"status": "ok", "shared_folder": str(SHARED_FOLDER)}
+
+
+async def folder_event_stream() -> AsyncIterator[str]:
+    """
+    SSE generator: push an update event whenever the folder watcher fires.
+    Debounces rapid filesystem events with a short sleep after each notify.
+    """
+    while True:
+        await folder_changed.wait()
+        folder_changed.clear()
+        yield "data: update\n\n"
+        await asyncio.sleep(0.5)
+
+
+@app.get("/stream")
+async def stream_folder_updates() -> StreamingResponse:
+    """Server-Sent Events endpoint for real-time file list refresh."""
+    return StreamingResponse(
+        folder_event_stream(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+# ---------------------------------------------------------------------------
+# Folder watcher lifecycle
+# ---------------------------------------------------------------------------
+
+@app.on_event("startup")
+async def start_folder_watcher() -> None:
+    """Start watching shared_folder for changes (top level only)."""
+    SHARED_FOLDER.mkdir(parents=True, exist_ok=True)
+    _observer.schedule(SharedFolderHandler(), str(SHARED_FOLDER), recursive=False)
+    _observer.start()
+
+
+@app.on_event("shutdown")
+async def stop_folder_watcher() -> None:
+    """Stop the filesystem observer cleanly."""
+    _observer.stop()
+    _observer.join()
 
 
 # ---------------------------------------------------------------------------

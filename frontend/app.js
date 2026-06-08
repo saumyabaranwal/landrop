@@ -1,54 +1,77 @@
 /**
- * LanDrop — Frontend application logic
- *
- * Fetches the file list from the API, renders a TV-friendly UI,
- * streams supported media via HTML5, and triggers downloads for everything else.
+ * LanDrop frontend
+ * I keep this as plain JS with no bundler so anyone cloning the repo can
+ * open the files and understand the whole UI in one sitting.
  */
 
 (function () {
   "use strict";
 
-  // ---------------------------------------------------------------------------
-  // Constants
-  // ---------------------------------------------------------------------------
-
   const API_FILES = "/api/files";
-
-  /** Map file extensions to display icons. */
-  const EXT_ICONS = {
-    ".mp4": "🎬", ".webm": "🎬", ".ogg": "🎬", ".ogv": "🎬",
-    ".mp3": "🎵", ".wav": "🎵", ".flac": "🎵", ".m4a": "🎵", ".aac": "🎵", ".opus": "🎵",
-    ".zip": "📦", ".rar": "📦", ".7z": "📦",
-    ".pdf": "📄", ".txt": "📄", ".doc": "📄", ".docx": "📄",
-    ".jpg": "🖼️", ".jpeg": "🖼️", ".png": "🖼️", ".gif": "🖼️", ".webp": "🖼️",
-  };
+  const SKELETON_COUNT = 6;
+  const PRESS_DURATION_MS = 130;
+  const STAGGER_MS = 55;
 
   const VIDEO_EXTENSIONS = new Set([".mp4", ".webm", ".ogg", ".ogv"]);
   const AUDIO_EXTENSIONS = new Set([".mp3", ".wav", ".flac", ".m4a", ".aac", ".opus"]);
+  const ARCHIVE_EXTENSIONS = new Set([".zip", ".rar", ".7z", ".tar", ".gz"]);
+  const IMAGE_EXTENSIONS = new Set([".jpg", ".jpeg", ".png", ".gif", ".webp", ".svg"]);
+  const DOC_EXTENSIONS = new Set([".pdf", ".txt", ".doc", ".docx", ".md", ".rtf"]);
 
-  // ---------------------------------------------------------------------------
-  // DOM references
-  // ---------------------------------------------------------------------------
-
-  const listView = document.getElementById("list-view");
-  const playerView = document.getElementById("player-view");
-  const fileListEl = document.getElementById("file-list");
+  const fileSectionsEl = document.getElementById("file-sections");
+  const mediaSectionEl = document.getElementById("media-section");
+  const otherSectionEl = document.getElementById("other-section");
+  const mediaListEl = document.getElementById("media-list");
+  const otherListEl = document.getElementById("other-list");
+  const skeletonListEl = document.getElementById("skeleton-list");
   const emptyStateEl = document.getElementById("empty-state");
   const statusBarEl = document.getElementById("status-bar");
   const refreshBtn = document.getElementById("refresh-btn");
-  const backBtn = document.getElementById("back-btn");
+  const playerModal = document.getElementById("player-modal");
+  const modalBackdrop = document.getElementById("modal-backdrop");
+  const closeBtn = document.getElementById("close-btn");
   const playerTitleEl = document.getElementById("player-title");
-  const mediaPlayer = document.getElementById("media-player");
+  const videoPlayer = document.getElementById("media-player");
+  const audioPlayer = document.getElementById("audio-player");
 
   // ---------------------------------------------------------------------------
-  // Utilities
+  // Visibility — the empty state and file grids must never share the screen
   // ---------------------------------------------------------------------------
 
-  /**
-   * Format byte count into a human-readable string.
-   * @param {number} bytes
-   * @returns {string}
-   */
+  function setVisible(el, visible) {
+    el.hidden = !visible;
+    el.classList.toggle("is-hidden", !visible);
+  }
+
+  function showEmptyState() {
+    setVisible(emptyStateEl, true);
+    setVisible(fileSectionsEl, false);
+    setVisible(skeletonListEl, false);
+  }
+
+  function showFileSections() {
+    setVisible(emptyStateEl, false);
+    setVisible(fileSectionsEl, true);
+    setVisible(skeletonListEl, false);
+  }
+
+  function showSkeletonState() {
+    setVisible(emptyStateEl, false);
+    setVisible(fileSectionsEl, false);
+    setVisible(skeletonListEl, true);
+  }
+
+  function setSectionVisible(sectionEl, listEl, visible) {
+    setVisible(sectionEl, visible);
+    if (!visible) {
+      listEl.innerHTML = "";
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Helpers
+  // ---------------------------------------------------------------------------
+
   function formatSize(bytes) {
     if (bytes === 0) return "0 B";
     const units = ["B", "KB", "MB", "GB", "TB"];
@@ -57,100 +80,196 @@
     return `${value.toFixed(i > 0 ? 1 : 0)} ${units[i]}`;
   }
 
-  /**
-   * Build the URL used to fetch or download a file.
-   * @param {string} path - Relative path within shared_folder
-   * @returns {string}
-   */
   function fileUrl(path) {
     return `${API_FILES}/${encodeURIComponent(path).replace(/%2F/g, "/")}`;
   }
 
-  /**
-   * Pick an emoji icon for a file based on its extension.
-   * @param {string} ext
-   * @param {boolean} streamable
-   * @returns {string}
-   */
-  function iconFor(ext, streamable) {
-    if (EXT_ICONS[ext]) return EXT_ICONS[ext];
-    if (streamable) return VIDEO_EXTENSIONS.has(ext) ? "🎬" : "🎵";
-    return "📁";
+  function escapeHtml(str) {
+    return str
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
   }
 
-  /**
-   * CSS modifier class for the icon background colour.
-   * @param {string} ext
-   * @param {boolean} streamable
-   * @returns {string}
-   */
-  function iconClass(ext, streamable) {
-    if (!streamable) return "file-item__icon--download";
-    if (VIDEO_EXTENSIONS.has(ext)) return "file-item__icon--video";
-    if (AUDIO_EXTENSIONS.has(ext)) return "file-item__icon--audio";
-    return "file-item__icon--video";
-  }
-
-  /**
-   * Update the status bar message and optional modifier class.
-   * @param {string} message
-   * @param {string} [modifier]
-   */
   function setStatus(message, modifier) {
     statusBarEl.textContent = message;
     statusBarEl.className = "status-bar" + (modifier ? ` status-bar--${modifier}` : "");
   }
 
-  // ---------------------------------------------------------------------------
-  // View management
-  // ---------------------------------------------------------------------------
+  // I trust the backend's streamable flag — .mkv and friends land in "Other Files" automatically.
+  function splitFiles(files) {
+    const mediaFiles = [];
+    const otherFiles = [];
 
-  function showListView() {
-    listView.classList.add("view--active");
-    listView.hidden = false;
-    playerView.classList.remove("view--active");
-    playerView.hidden = true;
+    files.forEach(function (file) {
+      if (file.streamable) {
+        mediaFiles.push(file);
+      } else {
+        otherFiles.push(file);
+      }
+    });
 
-    // Stop playback when returning to the list
-    mediaPlayer.pause();
-    mediaPlayer.removeAttribute("src");
-    mediaPlayer.load();
+    return { mediaFiles: mediaFiles, otherFiles: otherFiles };
   }
 
-  /**
-   * Open the HTML5 media player for a streamable file.
-   * @param {{ name: string, path: string, extension: string }} file
-   */
-  function showPlayerView(file) {
-    listView.classList.remove("view--active");
-    listView.hidden = true;
-    playerView.classList.add("view--active");
-    playerView.hidden = false;
+  function iconNameFor(ext, streamable) {
+    if (VIDEO_EXTENSIONS.has(ext)) return "video";
+    if (AUDIO_EXTENSIONS.has(ext)) return "music";
+    if (ARCHIVE_EXTENSIONS.has(ext)) return "archive";
+    if (IMAGE_EXTENSIONS.has(ext)) return "image";
+    if (DOC_EXTENSIONS.has(ext)) return "file-text";
+    if (streamable) return "play-circle";
+    return "file";
+  }
+
+  function iconClassFor(ext, streamable) {
+    if (VIDEO_EXTENSIONS.has(ext)) return "bento-card__icon--video";
+    if (AUDIO_EXTENSIONS.has(ext)) return "bento-card__icon--audio";
+    if (ARCHIVE_EXTENSIONS.has(ext)) return "bento-card__icon--archive";
+    if (IMAGE_EXTENSIONS.has(ext)) return "bento-card__icon--image";
+    if (DOC_EXTENSIONS.has(ext)) return "bento-card__icon--doc";
+    return "bento-card__icon--default";
+  }
+
+  function refreshIcons() {
+    if (window.lucide && typeof lucide.createIcons === "function") {
+      lucide.createIcons();
+    }
+  }
+
+  function staggerDelay(index) {
+    return `${Math.min(index, 12) * STAGGER_MS}ms`;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Skeleton loading
+  // ---------------------------------------------------------------------------
+
+  function showSkeleton() {
+    showSkeletonState();
+    skeletonListEl.innerHTML = "";
+
+    for (let i = 0; i < SKELETON_COUNT; i++) {
+      const li = document.createElement("li");
+      li.className = "skeleton-card";
+      li.setAttribute("aria-hidden", "true");
+      li.style.setProperty("--stagger-delay", staggerDelay(i));
+      li.innerHTML =
+        `<div class="skeleton-card__row">` +
+          `<div class="skeleton-block skeleton-block--icon"></div>` +
+          `<div class="skeleton-block skeleton-block--badge"></div>` +
+        `</div>` +
+        `<div class="skeleton-block skeleton-block--title"></div>` +
+        `<div class="skeleton-block skeleton-block--meta"></div>`;
+      skeletonListEl.appendChild(li);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // TV focus ring — some remotes never trigger :hover, so I track focus manually
+  // ---------------------------------------------------------------------------
+
+  function bindCardFocus(card) {
+    card.addEventListener("focus", function () {
+      document.querySelectorAll(".bento-card.focused").forEach(function (el) {
+        el.classList.remove("focused");
+      });
+      card.classList.add("focused");
+    });
+
+    card.addEventListener("blur", function () {
+      card.classList.remove("focused");
+    });
+  }
+
+  function runWithPressFeedback(card, action) {
+    card.classList.add("bento-card--pressing");
+    window.setTimeout(function () {
+      card.classList.remove("bento-card--pressing");
+      action();
+    }, PRESS_DURATION_MS);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Modal player — class toggles drive the CSS transitions instead of snapping
+  // ---------------------------------------------------------------------------
+
+  function closePlayer() {
+    if (playerModal.hidden || !playerModal.classList.contains("modal--open")) {
+      return;
+    }
+
+    playerModal.classList.remove("modal--open");
+
+    let finished = false;
+
+    function finishClose() {
+      if (finished) return;
+      finished = true;
+
+      playerModal.hidden = true;
+      document.body.style.overflow = "";
+
+      videoPlayer.pause();
+      audioPlayer.pause();
+      videoPlayer.removeAttribute("src");
+      audioPlayer.removeAttribute("src");
+      videoPlayer.hidden = false;
+      audioPlayer.hidden = true;
+      videoPlayer.load();
+      audioPlayer.load();
+    }
+
+    playerModal.addEventListener(
+      "transitionend",
+      function onTransitionEnd(e) {
+        if (e.target === playerModal.querySelector(".modal__panel")) {
+          finishClose();
+        }
+      },
+      { once: true }
+    );
+
+    // Fallback in case transitionend doesn't fire (older TV browsers can be flaky here).
+    window.setTimeout(finishClose, 450);
+  }
+
+  function openPlayer(file) {
+    const url = fileUrl(file.path);
+    const ext = file.extension || "";
+    const isAudio = AUDIO_EXTENSIONS.has(ext);
 
     playerTitleEl.textContent = file.name;
 
-    const url = fileUrl(file.path);
-    mediaPlayer.src = url;
-
-    // Audio-only files don't need a large video frame
-    if (AUDIO_EXTENSIONS.has(file.extension)) {
-      mediaPlayer.style.maxHeight = "120px";
+    if (isAudio) {
+      videoPlayer.hidden = true;
+      audioPlayer.hidden = false;
+      audioPlayer.src = url;
+      audioPlayer.load();
+      audioPlayer.play().catch(function () {
+        // Autoplay policies vary by browser — the controls are always there as a fallback.
+      });
     } else {
-      mediaPlayer.style.maxHeight = "";
+      audioPlayer.hidden = true;
+      videoPlayer.hidden = false;
+      videoPlayer.src = url;
+      videoPlayer.load();
+      videoPlayer.play().catch(function () {});
     }
 
-    mediaPlayer.load();
-    mediaPlayer.play().catch(function () {
-      // Autoplay may be blocked; user can press play manually
+    playerModal.hidden = false;
+    document.body.style.overflow = "hidden";
+
+    requestAnimationFrame(function () {
+      requestAnimationFrame(function () {
+        playerModal.classList.add("modal--open");
+      });
     });
 
-    backBtn.focus();
+    closeBtn.focus();
   }
 
-  /**
-   * Trigger a browser download for non-streamable files.
-   * @param {{ name: string, path: string }} file
-   */
   function downloadFile(file) {
     const link = document.createElement("a");
     link.href = fileUrl(file.path);
@@ -162,39 +281,42 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Rendering
+  // Bento cards
   // ---------------------------------------------------------------------------
 
-  /**
-   * Create a single file list item element.
-   * @param {object} file - File descriptor from the API
-   * @returns {HTMLLIElement}
-   */
-  function createFileItem(file) {
+  function createFileCard(file, index) {
     const li = document.createElement("li");
-    li.className = "file-item";
-    li.setAttribute("role", "listitem");
-    li.tabIndex = 0;
-
     const ext = file.extension || "";
     const streamable = file.streamable;
+    const icon = iconNameFor(ext, streamable);
+
+    li.className = "bento-card" + (streamable ? " bento-card--media" : "");
+    li.setAttribute("role", "listitem");
+    li.tabIndex = 0;
+    li.style.setProperty("--stagger-delay", staggerDelay(index));
 
     li.innerHTML =
-      `<span class="file-item__icon ${iconClass(ext, streamable)}" aria-hidden="true">${iconFor(ext, streamable)}</span>` +
-      `<div class="file-item__info">` +
-        `<p class="file-item__name">${escapeHtml(file.name)}</p>` +
-        `<p class="file-item__meta">${formatSize(file.size)} · ${ext || "no extension"}</p>` +
+      `<div class="bento-card__top">` +
+        `<span class="bento-card__icon ${iconClassFor(ext, streamable)}" aria-hidden="true">` +
+          `<i data-lucide="${icon}"></i>` +
+        `</span>` +
+        `<span class="bento-card__badge bento-card__badge--${streamable ? "stream" : "download"}">` +
+          (streamable ? "Stream" : "Download") +
+        `</span>` +
       `</div>` +
-      `<span class="file-item__badge file-item__badge--${streamable ? "stream" : "download"}">` +
-        (streamable ? "Stream" : "Download") +
-      `</span>`;
+      `<div class="bento-card__body">` +
+        `<p class="bento-card__name">${escapeHtml(file.name)}</p>` +
+        `<p class="bento-card__meta">${formatSize(file.size)} · ${ext || "file"}</p>` +
+      `</div>`;
 
     function activate() {
-      if (streamable) {
-        showPlayerView(file);
-      } else {
-        downloadFile(file);
-      }
+      runWithPressFeedback(li, function () {
+        if (streamable) {
+          openPlayer(file);
+        } else {
+          downloadFile(file);
+        }
+      });
     }
 
     li.addEventListener("click", activate);
@@ -205,55 +327,65 @@
       }
     });
 
+    bindCardFocus(li);
     return li;
   }
 
-  /**
-   * Minimal HTML escaping for text inserted via innerHTML.
-   * @param {string} str
-   * @returns {string}
-   */
-  function escapeHtml(str) {
-    return str
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
+  function renderSection(sectionEl, listEl, files, staggerOffset) {
+    if (files.length === 0) {
+      setSectionVisible(sectionEl, listEl, false);
+      return staggerOffset;
+    }
+
+    setSectionVisible(sectionEl, listEl, true);
+    listEl.setAttribute("aria-busy", "false");
+    listEl.innerHTML = "";
+
+    files.forEach(function (file, i) {
+      listEl.appendChild(createFileCard(file, staggerOffset + i));
+    });
+
+    return staggerOffset + files.length;
   }
 
-  /**
-   * Render the full file list into the DOM.
-   * @param {object[]} files
-   */
   function renderFileList(files) {
-    fileListEl.innerHTML = "";
+    mediaListEl.setAttribute("aria-busy", "false");
+    otherListEl.setAttribute("aria-busy", "false");
 
     if (files.length === 0) {
-      emptyStateEl.hidden = false;
-      setStatus("Shared folder is empty.");
+      setSectionVisible(mediaSectionEl, mediaListEl, false);
+      setSectionVisible(otherSectionEl, otherListEl, false);
+      showEmptyState();
+      setStatus("Your shared folder is empty.");
+      refreshIcons();
       return;
     }
 
-    emptyStateEl.hidden = true;
-    setStatus(`${files.length} file${files.length === 1 ? "" : "s"} available`);
+    showFileSections();
 
-    files.forEach(function (file) {
-      fileListEl.appendChild(createFileItem(file));
-    });
+    const split = splitFiles(files);
+    let staggerIndex = 0;
 
-    // Focus first item for TV remote / keyboard navigation
-    const firstItem = fileListEl.querySelector(".file-item");
-    if (firstItem) firstItem.focus();
+    staggerIndex = renderSection(mediaSectionEl, mediaListEl, split.mediaFiles, staggerIndex);
+    renderSection(otherSectionEl, otherListEl, split.otherFiles, staggerIndex);
+
+    setStatus(`${files.length} file${files.length === 1 ? "" : "s"} ready to share`);
+    refreshIcons();
+
+    const firstCard = fileSectionsEl.querySelector(".bento-card");
+    // I only steal focus on first paint — SSE refreshes shouldn't yank the D-pad highlight.
+    if (firstCard && !fileSectionsEl.contains(document.activeElement)) {
+      firstCard.focus();
+    }
   }
 
   // ---------------------------------------------------------------------------
-  // Data fetching
+  // Data — same fetch contract the FastAPI backend exposes at /api/files
   // ---------------------------------------------------------------------------
 
   async function loadFiles() {
     setStatus("Loading files…", "loading");
-    fileListEl.innerHTML = "";
-    emptyStateEl.hidden = true;
+    showSkeleton();
 
     try {
       const response = await fetch(API_FILES);
@@ -265,29 +397,46 @@
       const data = await response.json();
       renderFileList(data.files || []);
     } catch (err) {
-      console.error("Failed to load files:", err);
-      setStatus("Could not load files. Is the server running?", "error");
-      emptyStateEl.hidden = false;
+      console.error("LanDrop: could not load files", err);
+      setSectionVisible(mediaSectionEl, mediaListEl, false);
+      setSectionVisible(otherSectionEl, otherListEl, false);
+      setVisible(skeletonListEl, false);
+      setVisible(fileSectionsEl, false);
+      setVisible(emptyStateEl, false);
+      setStatus("Could not reach the server. Is LanDrop running?", "error");
     }
   }
 
   // ---------------------------------------------------------------------------
-  // Event listeners
+  // Events
   // ---------------------------------------------------------------------------
 
   refreshBtn.addEventListener("click", loadFiles);
-  backBtn.addEventListener("click", showListView);
+  closeBtn.addEventListener("click", closePlayer);
+  modalBackdrop.addEventListener("click", closePlayer);
 
-  // Keyboard shortcut: Escape returns to list from player
   document.addEventListener("keydown", function (e) {
-    if (e.key === "Escape" && !playerView.hidden) {
-      showListView();
+    if (e.key === "Escape" && !playerModal.hidden) {
+      closePlayer();
     }
   });
 
+  // I'm using Server-Sent Events here because WebSockets felt like overkill for simple one-way file updates.
+  const eventSource = new EventSource("/stream");
+
+  eventSource.onmessage = function () {
+    console.log("LanDrop: shared folder changed — refreshing file list");
+    loadFiles();
+  };
+
+  eventSource.onerror = function (err) {
+    console.error("LanDrop: EventSource error", err);
+  };
+
   // ---------------------------------------------------------------------------
-  // Init
+  // Boot
   // ---------------------------------------------------------------------------
 
+  refreshIcons();
   loadFiles();
 })();

@@ -3,57 +3,86 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>LanDrop — Local File Sharing</title>
+  <meta name="color-scheme" content="light dark" />
+  <title>LanDrop</title>
   <link rel="stylesheet" href="/style.css" />
 </head>
 <body>
   <div class="app">
-    <!-- Header -->
     <header class="header">
       <div class="header__brand">
-        <span class="header__logo" aria-hidden="true">📡</span>
-        <div>
+        <div class="header__mark" aria-hidden="true">
+          <i data-lucide="radio"></i>
+        </div>
+        <div class="header__copy">
           <h1 class="header__title">LanDrop</h1>
-          <p class="header__subtitle">Local network file sharing</p>
+          <p class="header__subtitle">Share files across your local network</p>
         </div>
       </div>
-      <button id="refresh-btn" class="btn btn--secondary" type="button" aria-label="Refresh file list">
-        ↻ Refresh
+      <button id="refresh-btn" class="btn btn--ghost" type="button" aria-label="Refresh file list">
+        <i data-lucide="refresh-cw"></i>
+        <span>Refresh</span>
       </button>
     </header>
 
-    <!-- Main content -->
     <main class="main">
-      <!-- File list view -->
-      <section id="list-view" class="view view--active" aria-label="File list">
-        <div id="status-bar" class="status-bar" role="status" aria-live="polite"></div>
-        <ul id="file-list" class="file-list" role="list"></ul>
-        <p id="empty-state" class="empty-state" hidden>
-          No files yet. Add media or documents to the <code>shared_folder</code> directory on the host machine, then refresh.
-        </p>
-      </section>
+      <section id="list-view" class="view" aria-label="Shared files">
+        <p id="status-bar" class="status-bar" role="status" aria-live="polite"></p>
 
-      <!-- Media player view -->
-      <section id="player-view" class="view" aria-label="Media player" hidden>
-        <div class="player-toolbar">
-          <button id="back-btn" class="btn btn--secondary" type="button" aria-label="Back to file list">
-            ← Back
-          </button>
-          <h2 id="player-title" class="player-title"></h2>
+        <div id="file-sections" class="file-sections is-hidden" hidden>
+          <section id="media-section" class="file-section is-hidden" hidden aria-label="Streamable media">
+            <h2 class="file-section__heading">Streamable Media</h2>
+            <ul id="media-list" class="bento-grid" role="list" aria-busy="false"></ul>
+          </section>
+
+          <section id="other-section" class="file-section is-hidden" hidden aria-label="Other files">
+            <h2 class="file-section__heading">Other Files</h2>
+            <ul id="other-list" class="bento-grid" role="list" aria-busy="false"></ul>
+          </section>
         </div>
-        <div class="player-container">
-          <video id="media-player" class="media-player" controls playsinline preload="metadata">
-            Your browser does not support HTML5 media playback.
-          </video>
+
+        <ul id="skeleton-list" class="bento-grid is-hidden" hidden aria-hidden="true" aria-busy="true"></ul>
+
+        <div id="empty-state" class="empty-state is-hidden" hidden>
+          <div class="empty-state__canvas" aria-hidden="true">
+            <div class="empty-state__glow"></div>
+            <div class="empty-state__icon">
+              <i data-lucide="cloud-upload"></i>
+            </div>
+          </div>
+          <h2 class="empty-state__title">Your shared folder is empty</h2>
+          <p class="empty-state__text">
+            Drop movies, music, or documents into
+            <code>shared_folder</code> on the host machine.
+            This screen updates on its own when files appear.
+          </p>
         </div>
       </section>
     </main>
 
     <footer class="footer">
-      <p>Stream media in-browser · Download everything else</p>
+      <p>Stream media in the browser · Download everything else</p>
     </footer>
   </div>
 
+  <!-- I use a modal instead of a separate page so playback feels native on TV remotes (Escape closes it). -->
+  <div id="player-modal" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="player-title">
+    <div class="modal__backdrop" id="modal-backdrop"></div>
+    <div class="modal__panel">
+      <header class="modal__header">
+        <h2 id="player-title" class="modal__title"></h2>
+        <button id="close-btn" class="btn btn--icon" type="button" aria-label="Close player">
+          <i data-lucide="x"></i>
+        </button>
+      </header>
+      <div class="modal__body">
+        <video id="media-player" class="media-player media-player--video" controls playsinline preload="metadata"></video>
+        <audio id="audio-player" class="media-player media-player--audio" controls preload="metadata"></audio>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/lucide@latest"></script>
   <script src="/app.js"></script>
 </body>
 </html>
