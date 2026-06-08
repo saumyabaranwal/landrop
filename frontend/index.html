@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LanDrop — Local File Sharing</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="app">
+    <!-- Header -->
+    <header class="header">
+      <div class="header__brand">
+        <span class="header__logo" aria-hidden="true">📡</span>
+        <div>
+          <h1 class="header__title">LanDrop</h1>
+          <p class="header__subtitle">Local network file sharing</p>
+        </div>
+      </div>
+      <button id="refresh-btn" class="btn btn--secondary" type="button" aria-label="Refresh file list">
+        ↻ Refresh
+      </button>
+    </header>
+
+    <!-- Main content -->
+    <main class="main">
+      <!-- File list view -->
+      <section id="list-view" class="view view--active" aria-label="File list">
+        <div id="status-bar" class="status-bar" role="status" aria-live="polite"></div>
+        <ul id="file-list" class="file-list" role="list"></ul>
+        <p id="empty-state" class="empty-state" hidden>
+          No files yet. Add media or documents to the <code>shared_folder</code> directory on the host machine, then refresh.
+        </p>
+      </section>
+
+      <!-- Media player view -->
+      <section id="player-view" class="view" aria-label="Media player" hidden>
+        <div class="player-toolbar">
+          <button id="back-btn" class="btn btn--secondary" type="button" aria-label="Back to file list">
+            ← Back
+          </button>
+          <h2 id="player-title" class="player-title"></h2>
+        </div>
+        <div class="player-container">
+          <video id="media-player" class="media-player" controls playsinline preload="metadata">
+            Your browser does not support HTML5 media playback.
+          </video>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <p>Stream media in-browser · Download everything else</p>
+    </footer>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

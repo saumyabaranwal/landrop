@@ -1,0 +1,26 @@
+# Ignore the folder where personal files are stored
+# We use ! to keep the directory structure in git without tracking its contents
+shared_folder/*
+!shared_folder/.gitkeep
+
+# Python virtual environments
+venv/
+env/
+.venv/
+
+# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Environment variables
+.env
+
+# OS generated files
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
