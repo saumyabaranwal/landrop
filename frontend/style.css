@@ -324,6 +324,41 @@ body {
   animation: card-enter 0.48s cubic-bezier(0.22, 1, 0.36, 1) forwards;
   animation-delay: var(--stagger-delay, 0ms);
 }
+.bento-card__actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.bento-card__copy-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.bento-card__copy-btn:hover {
+  background: var(--color-border);
+  color: var(--color-text);
+}
+
+.bento-card__copy-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.bento-card__copy-btn svg {
+  width: 18px;
+  height: 18px;
+}
 
 @keyframes card-enter {
   from {

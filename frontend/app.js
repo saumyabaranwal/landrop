@@ -247,7 +247,7 @@
       audioPlayer.hidden = false;
       audioPlayer.src = url;
       audioPlayer.load();
-      audioPlayer.play().catch(function () {
+      audioPlayer.play().catch(function(){
         // Autoplay policies vary by browser — the controls are always there as a fallback.
       });
     } else {
@@ -255,7 +255,7 @@
       videoPlayer.hidden = false;
       videoPlayer.src = url;
       videoPlayer.load();
-      videoPlayer.play().catch(function () {});
+      videoPlayer.play().catch(function(){});
     }
 
     playerModal.hidden = false;
@@ -297,17 +297,49 @@
 
     li.innerHTML =
       `<div class="bento-card__top">` +
-        `<span class="bento-card__icon ${iconClassFor(ext, streamable)}" aria-hidden="true">` +
-          `<i data-lucide="${icon}"></i>` +
-        `</span>` +
-        `<span class="bento-card__badge bento-card__badge--${streamable ? "stream" : "download"}">` +
-          (streamable ? "Stream" : "Download") +
-        `</span>` +
+      `<span class="bento-card__icon ${iconClassFor(ext, streamable)}" aria-hidden="true">` +
+      `<i data-lucide="${icon}"></i>` +
+      `</span>` +
+
+      `<div class="bento-card__actions">` +
+      `<span class="bento-card__badge bento-card__badge--${streamable ? "stream" : "download"}">` +
+      (streamable ? "Stream" : "Download") +
+      `</span>` +
+
+      `<button
+        class="bento-card__copy-btn"
+        aria-label="Copy file link"
+        title="Copy link">` + 
+        `<i data-lucide="copy"></i>` +
+      `</button>` +
       `</div>` +
+      `</div>` +
+
       `<div class="bento-card__body">` +
-        `<p class="bento-card__name">${escapeHtml(file.name)}</p>` +
-        `<p class="bento-card__meta">${formatSize(file.size)} · ${ext || "file"}</p>` +
+      `<p class="bento-card__name">${escapeHtml(file.name)}</p>` +
+      `<p class="bento-card__meta">${formatSize(file.size)} · ${ext || "file"}</p>` +
       `</div>`;
+
+    const copyBtn = li.querySelector(".bento-card__copy-btn");
+
+    copyBtn.addEventListener("click", async function (e) {
+      e.stopPropagation();
+
+      try {
+        await navigator.clipboard.writeText(fileUrl(file.path));
+
+        copyBtn.innerHTML = `<i data-lucide="check"></i>`;
+        refreshIcons();
+
+        setTimeout(function () {
+          copyBtn.innerHTML = `<i data-lucide="copy"></i>`;
+          copyBtn.disabled = false;
+          refreshIcons();
+        }, 2000);
+      } catch (err) {
+        console.error("Failed to copy link", err);
+      }
+    });
 
     function activate() {
       runWithPressFeedback(li, function () {
